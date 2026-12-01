@@ -4,7 +4,8 @@ import textwrap
 import html2text
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import cm
-from reportlab.lib.utils import ImageReader
+from reportlab.lib.utils import ImageReader, simpleSplit
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import Image
 
 from .canvas import NumberedPageCanvas
@@ -16,6 +17,9 @@ FIRMA_ELECTRONICA_POS = (189, 70)
 FIRMA_RESIDENTE_X = 80
 FIRMA_MEDICO_X = 350
 BODY_TEXT_LEADING = 12
+BODY_FONT = ("Helvetica", 11)
+# From the text's left edge (x=28) to the right end of the header rule (x=565).
+BODY_TEXT_WIDTH = 537
 FIRST_PAGE_LINE_LIMIT = 30
 CONTINUATION_LINE_LIMIT = 41
 
@@ -134,18 +138,35 @@ def _draw_codigos(canvas, codigos: list[str], height: float) -> None:
         linejump += 11
 
 
+def _fits(line: str) -> bool:
+    return stringWidth(line, *BODY_FONT) <= BODY_TEXT_WIDTH
+
+
+def _wrap_line(line: str) -> list[str]:
+    """Keep the legacy 90-character wrap unless a line would run past the page (wide text such as capitals)."""
+    wrapped = textwrap.wrap(line, 90) if len(line) > 90 else [line]
+    if all(_fits(part) for part in wrapped):
+        return wrapped
+    lines = []
+    for part in simpleSplit(line, *BODY_FONT, BODY_TEXT_WIDTH):
+        while not _fits(part):  # a single word wider than the page
+            cut = next(i for i in range(len(part), 0, -1) if _fits(part[:i]))
+            lines.append(part[:cut])
+            part = part[cut:]
+        lines.append(part)
+    return lines
+
+
 def _html_to_lines(html: str) -> list[str]:
     converter = html2text.HTML2Text()
-    converter.body_width = 90
+    # Too wide to wrap: paragraphs arrive whole, with html2text's usual blank lines, and _wrap_line wraps them.
+    converter.body_width = 10**6
     converter.strong_mark = ""
     converter.emphasis_mark = ""
     converter.unicode_snob = True
     lines = []
     for line in converter.handle(html or "").splitlines():
-        if len(line) > 90:
-            lines.extend(textwrap.wrap(line, 90))
-        else:
-            lines.append(line)
+        lines.extend(_wrap_line(line))
     return lines
 
 

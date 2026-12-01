@@ -106,3 +106,24 @@ def test_signature_image_keeps_its_proportions(tmp_path):
     _draw_signature_image(RecordingCanvas(io.BytesIO()), portrait, 350, 100)
 
     assert drawn == [((95, 250), FIRMA_SIZE, {"mask": "auto", "preserveAspectRatio": True, "anchor": "s"})]
+
+
+def test_body_lines_never_run_past_the_page():
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    from informe_pdf_legacy.render import BODY_FONT, BODY_TEXT_WIDTH, _html_to_lines
+
+    capitals = "EL INFORME PERTENECE AL PACIENTE EJEMPLO EJEMPLO EJEMPLO. ESTAN CARGADAS IMAGENES CON OTRO NOMBRE."
+    lines = _html_to_lines(f"<p>{capitals}</p><p>{'W' * 200}</p>")
+    assert all(stringWidth(line, *BODY_FONT) <= BODY_TEXT_WIDTH for line in lines)
+    assert "".join(lines).replace(" ", "") == (capitals + "W" * 200).replace(" ", "")
+
+
+def test_narrow_text_keeps_the_90_character_wrap():
+    from informe_pdf_legacy.render import _html_to_lines
+
+    text = "Se efectuó tomografía computada multi-slice de cerebro sin contraste, mediante una adquisición volumétrica."
+    assert _html_to_lines(f"<p>{text}</p>")[:2] == [
+        "Se efectuó tomografía computada multi-slice de cerebro sin contraste, mediante una",
+        "adquisición volumétrica.",
+    ]
